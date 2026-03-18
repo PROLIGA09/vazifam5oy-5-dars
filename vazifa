@@ -1,0 +1,116 @@
+#==============================================MAIN PY========================================
+
+from fastapi import FastAPI, Depends, HTTPException
+from sqlalchemy.orm import Session
+import uvicorn
+import database, schemas
+
+app = FastAPI(title="News API")
+
+def get_db():
+    db = database.SessionLocal()
+    try:
+        yield db
+    finally:
+        db.close()
+
+@app.post("/categories/", response_model=schemas.Category)
+def create_category(category: schemas.CategoryCreate, db: Session = Depends(get_db)):
+    db_cat = database.Category(name=category.name)
+    db.add(db_cat)
+    db.commit()
+    db.refresh(db_cat)
+    return db_cat
+
+@app.get("/categories/", response_model=list[schemas.Category])
+def read_categories(db: Session = Depends(get_db)):
+    return db.query(database.Category).all()
+
+@app.post("/news/", response_model=schemas.News)
+def create_news(news: schemas.NewsCreate, db: Session = Depends(get_db)):
+    db_news = database.News(**news.dict())
+    db.add(db_news)
+    db.commit()
+    db.refresh(db_news)
+    return db_news
+
+@app.get("/news/", response_model=list[schemas.News])
+def read_news(db: Session = Depends(get_db)):
+    return db.query(database.News).all()
+
+@app.delete("/news/{news_id}")
+def delete_news(news_id: int, db: Session = Depends(get_db)):
+    db_news = db.query(database.News).filter(database.News.id == news_id).first()
+    if not db_news:
+        raise HTTPException(status_code=404, detail="News not found")
+    db.delete(db_news)
+    db.commit()
+    return {"message": "OCHIRILDI !!!!"}
+
+if __name__ == "__main__":
+    uvicorn.run(app)
+
+#========================================================SXEMA PY===========================================
+
+from pydantic import BaseModel
+from typing import List, Optional
+
+class NewsBase(BaseModel):
+    title: str
+    content: str
+    category_id: int
+
+class NewsCreate(NewsBase):
+    pass
+
+class News(NewsBase):
+    id: int
+    class Config:
+        from_attributes = True
+
+class CategoryBase(BaseModel):
+    name: str
+
+class CategoryCreate(CategoryBase):
+    pass
+
+class Category(CategoryBase):
+    id: int
+    news: List[News] = []
+    class Config:
+        from_attributes = True
+
+#===============================================MODAL PY=======================================
+from sqlalchemy import create_engine, Column, Integer, String, ForeignKey, Text
+from sqlalchemy.ext.declarative import declarative_base
+from sqlalchemy.orm import sessionmaker, relationship
+
+SQLALCHEMY_DATABASE_URL = "sqlite:///./fayl.db"
+
+engine = create_engine(SQLALCHEMY_DATABASE_URL, connect_args={"check_same_thread": False})
+SessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=engine)
+
+Base = declarative_base()
+
+
+class Category(Base):
+    __tablename__ = "categories"
+
+    id = Column(Integer, primary_key=True, index=True)
+    name = Column(String, unique=True)
+
+    news = relationship("fayl", back_populates="category")
+
+
+class News(Base):
+    __tablename__ = "fayl"
+
+    id = Column(Integer, primary_key=True, index=True)
+    title = Column(String)
+    content = Column(Text)
+    category_id = Column(Integer, ForeignKey("categories.id"))
+
+    category = relationship("Category", back_populates="news")
+
+
+Base.metadata.create_all(bind=engine)
